@@ -138,7 +138,10 @@ def record_turn(
     if db is None:
         return
     try:
-        db.ensure_session(sid, SOURCE, model=model or _model(), display_name=DISPLAY_NAME)
+        # create_session upserts. SessionDB no longer has ensure_session.
+        db.create_session(
+            sid, SOURCE, model=model or _model(), display_name=DISPLAY_NAME
+        )
         if user_text:
             db.append_message(sid, "user", user_text)
         if asst_text:
@@ -205,7 +208,10 @@ def message_count(webrtc_id: str) -> int:
     if db is None:
         return 0
     try:
-        return int(db.message_count(hermes_session_id(webrtc_id)) or 0)
+        # The session row still stores the count. SessionDB no longer has
+        # a message_count method; the plugin guide reads it off get_session.
+        row = db.get_session(hermes_session_id(webrtc_id)) or {}
+        return int(row.get("message_count") or 0)
     except Exception:
         log.warning("agent-rtc history count failed", exc_info=True)
         return 0

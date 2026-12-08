@@ -159,6 +159,7 @@ def test_prompt_history_drops_current_user_and_reports_overflow(tmp_path):
             "call1", current_user="later question", limit=8
         )
         assert meta["older_count"] > 0
+        assert meta["total"] == 41
         assert meta["hermes_session_id"] == "agent-rtc-call1"
         assert len(window) <= 8
         joined = " ".join(m["content"] for m in window)
