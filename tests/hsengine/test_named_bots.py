@@ -208,7 +208,7 @@ def test_ripley_spoken_system_includes_soul_and_voice_rails():
 
 
 def test_bishop_delegation_cap_is_two():
-    import tools.delegate_tool_config as dtc
+    import agent.subagents.config as dtc
 
     orig = dtc._get_max_concurrent_children()
     with bishop_delegation_cap(2):

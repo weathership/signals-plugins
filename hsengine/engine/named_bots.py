@@ -432,7 +432,7 @@ def _clean_field(value: Any) -> str:
 @contextmanager
 def bishop_delegation_cap(n: int = 2) -> Iterator[None]:
     """Cap concurrent delegate_task children for the Bishop turn."""
-    import tools.delegate_tool_config as dtc
+    import agent.subagents.config as dtc
 
     orig = dtc._get_max_concurrent_children
     dtc._get_max_concurrent_children = lambda: max(1, int(n))
