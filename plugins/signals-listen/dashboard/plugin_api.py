@@ -1,16 +1,19 @@
-"""signals-listen dashboard API, mounted at /api/plugins/signals-listen/.
+"""signals-listen API, mounted at /api/plugins/signals-listen/.
 
 Signaling JSON in, HermesEngine.WebRtcOffer out. Media never crosses this
-HTTP path — UDP is engine-local. User plugins must be in plugins.enabled
-or this module is not imported.
+HTTP path — UDP is engine-local. The same router serves the deprecated
+dashboard tab and the Webapp/Desktop half (``desktop/plugin.js``). The
+gateway process imports it, so stubs resolve through ``engine_client``
+rather than assuming the devenv dashboard interpreter. User plugins must
+be in plugins.enabled or this module is not imported.
 """
 from __future__ import annotations
 
+import importlib.util
 import logging
 import os
 from pathlib import Path
 
-import grpc
 from fastapi import APIRouter, HTTPException
 from fastapi.responses import FileResponse
 from pydantic import BaseModel, Field
@@ -20,6 +23,26 @@ log = logging.getLogger("signals_listen")
 router = APIRouter()
 
 _POSTER = Path(__file__).resolve().parent / "poster.jpg"
+_ENGINE_CLIENT = None
+
+
+def _engine_client():
+    """Load ``engine_client.py`` by path. The web server imports this file, not the package."""
+    global _ENGINE_CLIENT
+    if _ENGINE_CLIENT is not None:
+        return _ENGINE_CLIENT
+    path = Path(__file__).resolve().parents[1] / "engine_client.py"
+    spec = importlib.util.spec_from_file_location("signals_listen_engine_client", path)
+    if spec is None or spec.loader is None:
+        raise ImportError(f"missing {path}")
+    mod = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(mod)
+    _ENGINE_CLIENT = mod
+    return mod
+
+
+def _grpc():
+    return _engine_client().import_grpc()
 
 
 def _engine_target() -> str:
@@ -27,10 +50,20 @@ def _engine_target() -> str:
 
 
 def _stubs():
-    from hsengine.engine.generated import hermes_engine_pb2 as pb
-    from hsengine.engine.generated import hermes_engine_pb2_grpc as pb_grpc
+    return _engine_client().import_engine_stubs()
 
-    return pb, pb_grpc
+
+def _as_http(err: BaseException) -> HTTPException:
+    if isinstance(err, HTTPException):
+        return err
+    if isinstance(err, ImportError):
+        return HTTPException(status_code=501, detail=str(err))
+    grpc = _grpc()
+    if isinstance(err, grpc.RpcError):
+        return _http_for_rpc(err)
+    if isinstance(err, OSError):
+        return HTTPException(status_code=503, detail=str(err))
+    raise err
 
 
 def poster_path() -> Path | None:
@@ -57,7 +90,8 @@ class StopBody(BaseModel):
     session_id: str = Field(min_length=1)
 
 
-def _http_for_rpc(err: grpc.RpcError) -> HTTPException:
+def _http_for_rpc(err) -> HTTPException:
+    grpc = _grpc()
     code = err.code()
     detail = err.details() or str(err)
     mapping = {
@@ -72,6 +106,7 @@ def _http_for_rpc(err: grpc.RpcError) -> HTTPException:
 
 
 async def engine_status() -> dict:
+    grpc = _grpc()
     pb, pb_grpc = _stubs()
     target = _engine_target()
     async with grpc.aio.insecure_channel(target) as ch:
@@ -93,6 +128,7 @@ async def engine_status() -> dict:
 async def webrtc_offer(
     sdp: str, typ: str = "offer", agenda: str = "", timezone: str = ""
 ) -> dict:
+    grpc = _grpc()
     pb, pb_grpc = _stubs()
     target = _engine_target()
     async with grpc.aio.insecure_channel(target) as ch:
@@ -116,6 +152,7 @@ async def webrtc_offer(
 
 
 async def webrtc_hangup(session_id: str) -> dict:
+    grpc = _grpc()
     pb, pb_grpc = _stubs()
     target = _engine_target()
     async with grpc.aio.insecure_channel(target) as ch:
@@ -128,6 +165,7 @@ async def webrtc_hangup(session_id: str) -> dict:
 
 
 async def webrtc_say(session_id: str, text: str) -> dict:
+    grpc = _grpc()
     pb, pb_grpc = _stubs()
     target = _engine_target()
     async with grpc.aio.insecure_channel(target) as ch:
@@ -140,6 +178,7 @@ async def webrtc_say(session_id: str, text: str) -> dict:
 
 
 async def webrtc_stop(session_id: str) -> dict:
+    grpc = _grpc()
     pb, pb_grpc = _stubs()
     target = _engine_target()
     async with grpc.aio.insecure_channel(target) as ch:
@@ -160,57 +199,45 @@ async def webrtc_stop(session_id: str) -> dict:
 async def status():
     try:
         return await engine_status()
-    except grpc.RpcError as e:
+    except Exception as e:
         log.warning("listen status rpc: %s", e)
-        raise _http_for_rpc(e) from e
-    except ImportError as e:
-        raise HTTPException(status_code=501, detail=str(e)) from e
-    except OSError as e:
-        raise HTTPException(status_code=503, detail=str(e)) from e
+        raise _as_http(e) from e
 
 
 @router.post("/offer")
 async def offer(body: OfferBody):
     try:
         return await webrtc_offer(body.sdp, body.type, body.agenda, body.timezone)
-    except grpc.RpcError as e:
+    except Exception as e:
         log.warning("listen offer rpc: %s", e)
-        raise _http_for_rpc(e) from e
-    except ImportError as e:
-        raise HTTPException(status_code=501, detail=str(e)) from e
+        raise _as_http(e) from e
 
 
 @router.post("/hangup")
 async def hangup(body: HangupBody):
     try:
         return await webrtc_hangup(body.session_id)
-    except grpc.RpcError as e:
+    except Exception as e:
         log.warning("listen hangup rpc: %s", e)
-        raise _http_for_rpc(e) from e
-    except ImportError as e:
-        raise HTTPException(status_code=501, detail=str(e)) from e
+        raise _as_http(e) from e
 
 
 @router.post("/say")
 async def say(body: SayBody):
     try:
         return await webrtc_say(body.session_id, body.text)
-    except grpc.RpcError as e:
+    except Exception as e:
         log.warning("listen say rpc: %s", e)
-        raise _http_for_rpc(e) from e
-    except ImportError as e:
-        raise HTTPException(status_code=501, detail=str(e)) from e
+        raise _as_http(e) from e
 
 
 @router.post("/stop")
 async def stop(body: StopBody):
     try:
         return await webrtc_stop(body.session_id)
-    except grpc.RpcError as e:
+    except Exception as e:
         log.warning("listen stop rpc: %s", e)
-        raise _http_for_rpc(e) from e
-    except ImportError as e:
-        raise HTTPException(status_code=501, detail=str(e)) from e
+        raise _as_http(e) from e
 
 
 @router.get("/poster")

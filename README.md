@@ -10,7 +10,7 @@ clone as other third-party plugins).
 | `plugins/signals-oip` | model-provider (`create_client`) | `model.provider: signals` |
 | `plugins/signals-memory` | `MemoryProvider` | `memory.provider: signals-memory` |
 | `plugins/signals-compact` | `ContextEngine` via `register(ctx)` | `context.engine: signals` |
-| `plugins/signals-listen` | dashboard UI + `plugin_api.py` | WebRTC viewer / AgentRTC Listen tab |
+| `plugins/signals-listen` | `desktop/plugin.js` + `plugin_api.py` (dashboard tab still ships) | WebRTC viewer. Webapp and Desktop load the desktop half; the offer API runs in the gateway |
 | `plugins/signals-zettel` | general (`/zettel`, `/rtc-review`, `zettel_capture`) | Pasted text or a Grok review of the last AgentRTC session → scratch zettel |
 | `plugins/signals-holoviews` | general (`viz_show` / `viz_select` / `viz_input` / `viz_clear`) | Live HoloViews/Bokeh via headless Chromium CDP screencast on the AgentRTC video track |
 | `hsengine/` (pip extra `signals-hsengine`) | sidecar process | Lattice engine + AgentRTC (`python -m hsengine`) |

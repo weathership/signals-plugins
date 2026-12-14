@@ -26,7 +26,28 @@ not a Hermes plugin kind: it is a sidecar process (`hermes-engine` /
 
 Hermes itself should stay stock plus generic seams (session runtime
 overlay entry point `hermes_agent.session_runtime`, dashboard
-`tab.position`). AgentRTC-specific code does not belong in hermes-agent.
+`tab.position`, desktop `desktop/plugin.js`). AgentRTC-specific code
+does not belong in hermes-agent.
+
+## Webapp and Desktop
+
+New Hermes installs serve the gateway Webapp (`hermes webapp`) and Hermes
+Desktop. Those shells do not load dashboard tabs. A plugin that has a page
+ships `desktop/plugin.js` beside `dashboard/plugin_api.py`. The gateway
+copies that half into `desktop-plugins/<name>/` and the page calls
+`ctx.rest`, which hits the same `/api/plugins/<name>/` router.
+
+`signals-listen` and `signals-wiki` ship that half (`/listen`, `/wiki`).
+Enable each one under Capabilities → Plugins. The Python half still has to
+be in `plugins.enabled`, or `ctx.rest` has no backend.
+
+The Listen offer runs inside the gateway process, not the engine. That
+interpreter needs `grpc` and the HermesEngine stubs
+(`./scripts/install.sh --engine`, or `SIGNALS_PLUGINS` pointing at this
+checkout). The engine sidecar (`python -m hsengine`) stays a separate
+process. Microphone capture needs a secure context: HTTPS, or
+`127.0.0.1`. The dashboard tab remains for a process that still runs
+`hermes dashboard`.
 
 Going forward, that workspace requires
 [impala_fdw](https://github.com/weathership/impala_fdw) on Signals

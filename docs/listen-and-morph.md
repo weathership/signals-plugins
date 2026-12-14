@@ -8,19 +8,22 @@ this repo like the other Signals plugins.
 ## Constraint
 
 If it cannot be a `plugin.yaml` + `register(ctx)` Python plugin, a
-dashboard `manifest.json` + JS bundle + `plugin_api.py`, or config-driven
-STT/TTS, it is out of scope here.
+`desktop/plugin.js` page (Webapp and Desktop), a dashboard
+`manifest.json` + JS bundle + `plugin_api.py`, or config-driven STT/TTS,
+it is out of scope here.
 
-**Cut we accept:** voice+viz live on a **plugin tab**, not inside the
+**Cut we accept:** voice+viz live on the **Listen page**, not inside the
 embedded TUI PTY. There is no plugin API that writes keystrokes into
 `/api/pty`. Forcing that would be the one upstream change; we do not
-take it.
+take it. New installs open that page from `hermes webapp` or Hermes
+Desktop (`plugins/signals-listen/desktop/plugin.js`). The dashboard tab
+remains for a process that still runs `hermes dashboard`.
 
 ## Packages (this repo)
 
 | Dir | Hermes kind | Job |
 |-----|-------------|-----|
-| `plugins/signals-listen` | dashboard UI + `plugin_api.py` | Mic, **viewer** of hsengine forward-sim, plugin HTTP/WS |
+| `plugins/signals-listen` | `desktop/plugin.js` + `plugin_api.py` (dashboard tab still ships) | Mic, **viewer** of hsengine forward-sim, plugin HTTP |
 | `plugins/signals-graph` | general plugin (`post_llm_call`, `post_tool_call`) | Conversation graph JSON (points, edges, κ stubs) |
 | existing `signals-oip` / `signals-memory` | already shipped | Lattice model + turn memory for the graph |
 
