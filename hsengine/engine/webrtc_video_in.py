@@ -79,6 +79,11 @@ def record_frame(session_id: str, frame: object, *, now: float | None = None) ->
     return True
 
 
+def live_sessions() -> list[str]:
+    """Sessions that still hold a camera frame."""
+    return [sid for sid, ring in _frames.items() if ring]
+
+
 def frames_for_turn(session_id: str, *, now: float | None = None) -> list[bytes]:
     """Chronological JPEGs still young enough for this turn. Oldest first."""
     stamp = time.monotonic() if now is None else now

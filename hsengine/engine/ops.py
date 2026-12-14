@@ -1353,6 +1353,28 @@ CEREBRAS_TOOLS: list[dict[str, Any]] = [
     {
         "type": "function",
         "function": {
+            "name": "frost_consult",
+            "description": (
+                "Ask Frost what the camera shows. He returns one short text "
+                "note from the frames already on this call. Use when a camera "
+                "is on and the picture may have changed. Not for Ripley to "
+                "read aloud. Not a greeting."
+            ),
+            "parameters": {
+                "type": "object",
+                "properties": {
+                    "question": {
+                        "type": "string",
+                        "description": "Optional focus, such as the instrument or the display.",
+                    },
+                },
+                "additionalProperties": False,
+            },
+        },
+    },
+    {
+        "type": "function",
+        "function": {
             "name": "grok_consult",
             "description": (
                 "Ask the configured Hermes Grok subscription (xai-oauth) for a "
@@ -1543,6 +1565,7 @@ def spoken_tool_defs() -> list[dict[str, Any]]:
     """
     skip = {
         "fmp",
+        "frost_consult",
         "viz_show",
         "viz_select",
         "viz_hover",
@@ -1630,6 +1653,16 @@ def _dispatch_viz_input(args: dict[str, Any]) -> str:
     )
 
 
+def _dispatch_frost_consult(args: dict[str, Any]) -> str:
+    from hsengine.engine.frost import consult
+
+    session_id = str(args.get("session_id") or "").strip()
+    return json.dumps(
+        consult(session_id, question=str(args.get("question") or "")),
+        default=str,
+    )
+
+
 def _dispatch_grok_consult(args: dict[str, Any]) -> str:
     from hsengine.engine.grok_consult import consult
 
@@ -1676,6 +1709,7 @@ _DISPATCH = {
     "source_drop": _dispatch_source_drop,
     "fmp": _dispatch_fmp,
     "grok_consult": _dispatch_grok_consult,
+    "frost_consult": _dispatch_frost_consult,
     "hermes": _dispatch_hermes,
     "bishop_suggest": _dispatch_bishop_suggest,
     "viz_show": _dispatch_viz_show,

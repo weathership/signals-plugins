@@ -28,6 +28,7 @@ RIPLEY = "ripley"
 BISHOP = "bishop"
 VASQUEZ = "vasquez"
 HICKS = "hicks"
+FROST = "frost"
 
 # Silent invent + tools. Ceiling only; short STEER/MONOLOGUE still stops at EOS.
 # Ripley's spoken path stays on webrtc_moshi._ripley_spoken_max_tokens (TTS).
@@ -78,12 +79,27 @@ _VASQUEZ_META = {
         }
     },
 }
+_FROST_META = {
+    "display_name": "Frost",
+    "description": (
+        "Camera reader on the AgentRTC call. Not heard. Not a kanban assignee. "
+        "Writes a short note from the picture. Bishop may consider it. "
+        "Ripley does not speak it."
+    ),
+    "ui_meta": {
+        "hermes-bots": {
+            "title": "Frost",
+            "shape": "blobatar::boxy",
+            "color": "#8aa0b4",
+        }
+    },
+}
 _HICKS_META = {
     "display_name": "Hicks",
     "description": (
         "Kanban orchestrator. Reads triage from the live call, decomposes, "
         "and moves work across the board until it is done or blocked. Not a voice. "
-        "Leaf execution defaults to grok. Do not assign ripley, bishop, or vasquez."
+        "Leaf execution defaults to grok. Do not assign ripley, bishop, vasquez, or frost."
     ),
     "ui_meta": {
         "hermes-bots": {
@@ -335,6 +351,13 @@ def _ensure_one(name: str, meta: dict[str, Any]) -> Path:
             and "Kanban assignee is grok" not in current
         ):
             replace = True
+        if (
+            not replace
+            and managed
+            and "frost_consult" in template
+            and "frost_consult" not in current
+        ):
+            replace = True
     if replace:
         soul.write_text(template + "\n", encoding="utf-8")
     _merge_profile_yaml(
@@ -363,6 +386,8 @@ def ensure_bots() -> dict[str, str]:
         out[VASQUEZ] = str(_profile_dir(VASQUEZ))
         _ensure_one(HICKS, _HICKS_META)
         out[HICKS] = str(_profile_dir(HICKS))
+        _ensure_one(FROST, _FROST_META)
+        out[FROST] = str(_profile_dir(FROST))
     except Exception:
         log.warning("ensure AgentRTC named bots failed", exc_info=True)
     return out
@@ -462,6 +487,8 @@ def bishop_prompt(
     glance: str = "",
     last_steer: str = "",
     handoff: str = "",
+    frost: str = "",
+    camera: bool = False,
 ) -> tuple[str, str, int]:
     """system, user prompt, max_tokens for a silent Bishop turn."""
     system = load_soul(BISHOP)
@@ -475,6 +502,18 @@ def bishop_prompt(
     handoff_txt = (handoff or "").strip()
     if handoff_txt:
         lines.append("Handoff (opening sequence):\n" + handoff_txt)
+    frost_txt = " ".join((frost or "").split())
+    if frost_txt:
+        lines.append(
+            "Frost (camera note, not for her to read aloud):\n" + frost_txt
+        )
+    if camera or frost_txt:
+        lines.append(
+            "A camera is on. Consider Frost's note when it changes the "
+            "invent. Do not put the picture into MONOLOGUE for Ripley to "
+            "narrate. You may call frost_consult once if the picture may "
+            "have changed."
+        )
     if move == "next":
         lines.append(
             "They asked what's next, the agenda, or how things are. Invent "
@@ -588,8 +627,24 @@ def bishop_run(
     except Exception:
         pass
     del idle_s  # reserved: phase still chosen by the silence director
+    frost_txt = ""
+    camera = False
+    try:
+        from hsengine.engine.frost import note_for
+        from hsengine.engine.webrtc_video_in import frames_for_turn
+
+        camera = bool(frames_for_turn(session_id))
+        if camera:
+            frost_txt = note_for(session_id)
+    except Exception:
+        log.debug("frost note skipped", exc_info=True)
     system, prompt, max_tokens = bishop_prompt(
-        move=move, glance=glance, last_steer=last_steer, handoff=handoff
+        move=move,
+        glance=glance,
+        last_steer=last_steer,
+        handoff=handoff,
+        frost=frost_txt,
+        camera=camera,
     )
     with bishop_delegation_cap(2):
         result = interactive.complete_cerebras(

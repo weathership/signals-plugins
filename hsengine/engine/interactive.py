@@ -366,6 +366,9 @@ def complete_cerebras(
         who = "vasquez"
     elif not speak:
         who = "bishop"
+    from hsengine.engine.frost import bind_session, reset_session
+
+    _frost_tok = bind_session(session_id)
     try:
         from hsengine.engine.webrtc_activity import begin, end, heartbeat, pulse
     except Exception:
@@ -497,6 +500,7 @@ def complete_cerebras(
                     text = ""
     except Exception:
         end(who)
+        reset_session(_frost_tok)
         raise
     result = CompleteResult(
         text=text,
@@ -521,6 +525,7 @@ def complete_cerebras(
         ).start()
     else:
         end(who)
+    reset_session(_frost_tok)
     return result
 
 

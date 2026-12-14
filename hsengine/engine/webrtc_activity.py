@@ -34,6 +34,8 @@ _WHO = {
     "kb_search": "ripley",
     "web_search": "ripley",
     "grok_consult": "bishop",
+    "frost_consult": "frost",
+    "frost": "frost",
     "agenda_create": "ripley",
     "session_search": "ripley",
     "fmp": "ripley",
@@ -51,6 +53,7 @@ _LABEL = {
     "vasquez": "Vasquez",
     "ripley": "Ripley",
     "hicks": "Hicks",
+    "frost": "Frost",
     "mistral": "Mistral",
 }
 
@@ -59,6 +62,7 @@ _COLOR = {
     "vasquez": (140, 190, 90),
     "ripley": (232, 195, 106),
     "hicks": (120, 176, 214),
+    "frost": (138, 160, 180),
     "mistral": (255, 122, 26),
 }
 
@@ -74,6 +78,8 @@ _VERB = {
     "delegate_task": "delegate",
     "fmp": "fmp",
     "grok_consult": "consult",
+    "frost_consult": "look",
+    "frost": "look",
     "agenda_create": "agenda",
     "hermes": "looking",
     "thinking": "thinking",
