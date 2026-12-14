@@ -1,9 +1,10 @@
 """Frost reads the camera and leaves a text note.
 
-Inkling (the local vision server) takes the recent JPEGs and returns one
-chat completion. That string is the whole model output: no masks, no
-boxes, no audio. Ripley does not speak it. Bishop may consider the latest
-note, and may call frost_consult the way he calls grok_consult.
+The frames go out as OpenAI image parts on Engine/Complete capability
+``vision``. This engine routes that to Gaius, and Gaius talks to the vLLM
+it owns. The reply is one text completion. Ripley does not speak it.
+Bishop may consider the latest note, and may call frost_consult the way
+he calls grok_consult.
 """
 from __future__ import annotations
 
@@ -74,6 +75,9 @@ def note_for(session_id: str) -> str:
 
 
 def _complete(frames: list[bytes], question: str) -> str:
+    import json
+
+    from hsengine.engine.complete import complete
     from hsengine.engine.named_bots import load_soul
     from hsengine.engine.webrtc_video_in import local_chat_body
 
@@ -84,38 +88,16 @@ def _complete(frames: list[bytes], question: str) -> str:
     if ask:
         lead = soul + "\n\n" + ask
     body["messages"][0]["content"][0]["text"] = lead
-    return _post(body)
-
-
-def _post(body: dict) -> str:
-    import json
-    import os
-    import urllib.error
-    import urllib.request
-
-    url = (os.environ.get("HERMES_VIDEO_LOCAL_URL") or "").strip().rstrip("/")
-    if not url:
-        from hsengine.engine.vision_deploy import local_url
-
-        url = local_url().strip().rstrip("/")
-    if not url:
-        return ""
-    if not url.endswith("/chat/completions"):
-        url = url + "/chat/completions"
-    request = urllib.request.Request(
-        url,
-        data=json.dumps(body).encode("utf-8"),
-        headers={"Content-Type": "application/json"},
-        method="POST",
-    )
     try:
-        with urllib.request.urlopen(request, timeout=8) as response:
-            payload = json.loads(response.read().decode("utf-8"))
-    except (OSError, urllib.error.URLError, json.JSONDecodeError, TimeoutError):
-        log.info("frost vision unavailable")
+        result = complete(
+            capability="vision",
+            prompt="",
+            system_prompt="",
+            max_tokens=512,
+            temperature=0.2,
+            messages_json=json.dumps(body["messages"]),
+        )
+    except Exception:
+        log.info("frost vision unavailable", exc_info=True)
         return ""
-    try:
-        text = payload["choices"][0]["message"]["content"]
-    except (KeyError, IndexError, TypeError):
-        return ""
-    return " ".join(str(text).split())[:800]
+    return " ".join((result.text or "").split())[:800]

@@ -256,6 +256,7 @@ class ZndxEngineServicer(zpb_grpc.EngineServicer):
                 max_tokens=request.max_tokens or 4096,
                 temperature=request.temperature if request.temperature else 0.7,
                 json_schema=request.json_schema or "",
+                messages_json=getattr(request, "messages_json", "") or "",
             )
         except RuntimeError as e:
             context.set_code(grpc.StatusCode.UNAVAILABLE)

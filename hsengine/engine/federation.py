@@ -381,6 +381,7 @@ def complete_on_peer(
     max_tokens: int = 4096,
     temperature: float = 0.7,
     json_schema: str = "",
+    messages_json: str = "",
     timeout: float | None = None,
     peer_capability: str | None = None,
 ) -> CompleteResult:
@@ -395,6 +396,7 @@ def complete_on_peer(
         max_tokens=int(max_tokens or 4096),
         temperature=float(temperature if temperature is not None else 0.7),
         json_schema=json_schema or "",
+        messages_json=messages_json or "",
     )
     with grpc.insecure_channel(peer) as ch:
         stub = zpb_grpc.EngineStub(ch)

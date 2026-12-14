@@ -26,6 +26,7 @@ def complete(
     max_tokens: int = 4096,
     temperature: float = 0.7,
     json_schema: str = "",
+    messages_json: str = "",
 ) -> CompleteResult:
     cap = (capability or "agent").strip() or "agent"
 
@@ -61,6 +62,7 @@ def complete(
         max_tokens=max_tokens,
         temperature=temperature,
         json_schema=json_schema,
+        messages_json=messages_json,
     )
 
 
@@ -72,6 +74,7 @@ def complete_routes(
     max_tokens: int = 4096,
     temperature: float = 0.7,
     json_schema: str = "",
+    messages_json: str = "",
 ) -> CompleteResult:
     cap = federation.normalize_capability(capability)
     if not federation.federation_peers():
@@ -84,7 +87,7 @@ def complete_routes(
         raise RuntimeError("DENY: " + federation.no_route_reason(cap))
     errors: list[str] = []
     for route in routes:
-        if oip_client.model_ready(route.peer, route.capability):
+        if not messages_json and oip_client.model_ready(route.peer, route.capability):
             try:
                 result = oip_client.model_infer(
                     route.peer,
@@ -111,6 +114,7 @@ def complete_routes(
                 max_tokens=max_tokens,
                 temperature=temperature,
                 json_schema=json_schema,
+                messages_json=messages_json,
             )
             log.info(
                 "Complete ok route=%s served=%s tokens=%s",
