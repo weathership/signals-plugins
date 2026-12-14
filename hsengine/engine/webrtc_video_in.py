@@ -32,12 +32,18 @@ _INSTRUCTIONS = "instructions"
 _frames: dict[str, deque[tuple[float, bytes]]] = {}
 _last_sample: dict[str, float] = {}
 _channels: dict[str, object] = {}
+_reflect: set[str] = set()
+REFLECT_INTERVAL_S = 0.2
 
 
 def clear(session_id: str) -> None:
+    was = session_id in _reflect
     _frames.pop(session_id, None)
     _last_sample.pop(session_id, None)
     _channels.pop(session_id, None)
+    _reflect.discard(session_id)
+    if was:
+        _hide_if_camera()
 
 
 def bind_instructions(session_id: str, channel: object) -> None:
@@ -49,7 +55,8 @@ def record_frame(session_id: str, frame: object, *, now: float | None = None) ->
     """Keep one JPEG if the sample interval has elapsed. False when skipped."""
     stamp = time.monotonic() if now is None else now
     previous = _last_sample.get(session_id, 0.0)
-    if previous and stamp - previous < SAMPLE_INTERVAL_S:
+    interval = REFLECT_INTERVAL_S if session_id in _reflect else SAMPLE_INTERVAL_S
+    if previous and stamp - previous < interval:
         return False
     blob = jpeg_of(frame)
     if not blob:
@@ -57,12 +64,18 @@ def record_frame(session_id: str, frame: object, *, now: float | None = None) ->
     ring = _frames.setdefault(session_id, deque(maxlen=MAX_FRAMES))
     ring.append((stamp, blob))
     _last_sample[session_id] = stamp
+    log.info("webrtc %s camera frame bytes=%s reflect=%s", session_id, len(blob), session_id in _reflect)
     try:
         from hsengine.engine.webrtc_consent import note_inbound_media
 
         note_inbound_media()
     except Exception:
         log.debug("video consent note skipped", exc_info=True)
+    if session_id in _reflect:
+        try:
+            _show_on_program(blob)
+        except Exception:
+            log.info("webrtc %s reflect paint failed", session_id)
     return True
 
 
@@ -171,6 +184,65 @@ def turn_view(session_id: str) -> tuple[str, list[bytes]]:
     return local_caption(frames), remote_frames(frames)
 
 
+def reflecting(session_id: str) -> bool:
+    return session_id in _reflect
+
+
+def set_reflect(session_id: str, on: bool) -> None:
+    """Paint inbound frames onto the outbound video while *on*."""
+    if on:
+        _reflect.add(session_id)
+        latest = frames_for_turn(session_id)
+        if latest:
+            _show_on_program(latest[-1])
+        log.info("webrtc %s reflect on", session_id)
+        return
+    _reflect.discard(session_id)
+    _hide_if_camera()
+    log.info("webrtc %s reflect off", session_id)
+
+
+def apply_reflect_message(session_id: str, message: object) -> bool:
+    """``{"on": true}`` from the Listen Reflect button. Returns the new state."""
+    raw = message.decode("utf-8", "replace") if isinstance(message, (bytes, bytearray)) else str(message or "")
+    on = False
+    text = raw.strip()
+    if text.startswith("{"):
+        try:
+            body = json.loads(text)
+        except json.JSONDecodeError:
+            body = {}
+        on = bool(body.get("on")) if isinstance(body, dict) else False
+    else:
+        on = text.lower() in {"1", "on", "true"}
+    set_reflect(session_id, on)
+    return on
+
+
+def _show_on_program(blob: bytes) -> None:
+    """The outbound track composites PROGRAM, so this is the camera coming back."""
+    from PIL import Image
+
+    from hsengine.engine.webrtc_program import PROGRAM
+
+    image = Image.open(io.BytesIO(blob)).convert("RGB")
+    status = PROGRAM.status()
+    if status.get("kind") == "camera" and status.get("live"):
+        PROGRAM.replace_image(image)
+        return
+    PROGRAM.set(image, title="", kind="camera", fade_s=0.1)
+
+
+def _hide_if_camera() -> None:
+    try:
+        from hsengine.engine.webrtc_program import PROGRAM
+
+        if PROGRAM.status().get("kind") == "camera":
+            PROGRAM.clear(fade_s=0.2)
+    except Exception:
+        log.debug("reflect clear skipped", exc_info=True)
+
+
 def instruction_message(text: str, *, at: float | None = None) -> str:
     """One JSON object on the instructions channel. Synth treats ``text`` as the cue."""
     payload = {"text": " ".join((text or "").split()), "at": time.time() if at is None else at}
@@ -196,10 +268,14 @@ async def follow_video(track: object, session_id: str) -> None:
     """Sample an inbound video track until it ends or this task is cancelled."""
     recv = getattr(track, "recv", None)
     if not callable(recv):
+        log.info("webrtc %s inbound video has no recv", session_id)
         return
+    log.info("webrtc %s inbound video reader started", session_id)
+    seen = 0
     try:
         while getattr(track, "readyState", "live") != "ended":
             frame = await recv()
-            record_frame(session_id, frame)
+            if record_frame(session_id, frame):
+                seen += 1
     except Exception:
-        log.info("webrtc %s inbound video ended", session_id)
+        log.info("webrtc %s inbound video ended frames=%s", session_id, seen)

@@ -278,6 +278,19 @@ class WebRtcHub:
             if pc.connectionState in ("failed", "closed"):
                 await self._drop(session_id)
 
+        @pc.on("datachannel")
+        def _on_datachannel(channel) -> None:
+            label = getattr(channel, "label", "")
+            log.info("webrtc %s datachannel %s", session_id, label)
+            if label != "reflect":
+                return
+
+            @channel.on("message")
+            def _on_reflect(message) -> None:
+                from hsengine.engine.webrtc_video_in import apply_reflect_message
+
+                apply_reflect_message(session_id, message)
+
         @pc.on("track")
         def _on_track(track) -> None:
             log.info("webrtc %s inbound %s", session_id, track.kind)

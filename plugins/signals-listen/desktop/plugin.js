@@ -8,7 +8,7 @@ import { useEffect, useRef, useState } from 'react'
 import { jsx, jsxs } from 'react/jsx-runtime'
 import { ROUTES_AREA, SIDEBAR_NAV_AREA } from '@hermes/plugin-sdk'
 
-const VERSION = 'listen-desktop-20261214c'
+const VERSION = 'listen-desktop-20261214d'
 // WebRtcOffer waits on moshi before it returns SDP. The Webapp REST client
 // times out at 30s unless this call raises the budget to the server's 300s.
 const OFFER_TIMEOUT_MS = 300000
@@ -74,6 +74,9 @@ function ListenPage({ ctx }) {
   const [sendMic, setSendMic] = useState(true)
   const [sendCamera, setSendCamera] = useState(false)
   const [cameraChoices, setCameraChoices] = useState(null)
+  const [reflectOn, setReflectOn] = useState(false)
+  const reflectRef = useRef(null)
+  const reflectWantedRef = useRef(false)
   const camRef = useRef(null)
   const videoTxRef = useRef(null)
   const [busy, setBusy] = useState(false)
@@ -99,6 +102,9 @@ function ListenPage({ ctx }) {
     videoTxRef.current = null
     setSendCamera(false)
     setCameraChoices(null)
+    setReflectOn(false)
+    reflectWantedRef.current = false
+    reflectRef.current = null
     if (audioSinkRef.current) {
       try { audioSinkRef.current.disconnect() } catch (_err) { /* already gone */ }
       audioSinkRef.current = null
@@ -193,6 +199,13 @@ function ListenPage({ ctx }) {
       }
       const pc = new RTCPeerConnection({ iceServers: [{ urls: 'stun:stun.l.google.com:19302' }] })
       pcRef.current = pc
+      const reflectCh = pc.createDataChannel('reflect')
+      reflectRef.current = reflectCh
+      reflectCh.onopen = () => {
+        if (reflectWantedRef.current) {
+          try { reflectCh.send(JSON.stringify({ on: true })) } catch (_err) { /* channel closed */ }
+        }
+      }
       pc.ondatachannel = event => {
         const channel = event.channel
         if (!channel || channel.label !== 'instructions') return
@@ -306,6 +319,17 @@ function ListenPage({ ctx }) {
         if (sender && sender.track && sender.track.kind === 'audio') sender.track.enabled = !next
       })
     }
+  }
+
+  function toggleReflect() {
+    const next = !reflectWantedRef.current
+    reflectWantedRef.current = next
+    setReflectOn(next)
+    const channel = reflectRef.current
+    if (channel && channel.readyState === 'open') {
+      try { channel.send(JSON.stringify({ on: next })) } catch (_err) { /* channel closed */ }
+    }
+    setDetail(`${VERSION} · reflect ${next ? 'on' : 'off'}`)
   }
 
   function stopCamera() {
@@ -470,6 +494,13 @@ function ListenPage({ ctx }) {
             onClick: toggleCamera,
             'aria-pressed': sendCamera ? 'true' : 'false',
             children: 'Camera'
+          }),
+          jsx('button', {
+            type: 'button',
+            className: button,
+            onClick: toggleReflect,
+            'aria-pressed': reflectOn ? 'true' : 'false',
+            children: 'Reflect'
           }),
           ...(cameraChoices || []).map(cam => jsx('button', {
             type: 'button',

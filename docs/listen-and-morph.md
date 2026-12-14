@@ -101,7 +101,11 @@ optional: `HERMES_VIDEO_LOCAL_URL` (OpenAI-style
 `HERMES_VIDEO_REMOTE=0` skips attaching the JPEGs to the spoken model.
 
 When a camera is live, Ripley's reply is also one JSON object on the
-`instructions` data channel: `{"text":"...","at":...}`. Synth (or any
+`instructions` data channel: `{"text":"...","at":...}`. Listen's
+**Reflect** button opens a `reflect` data channel and sends
+`{"on": true}`. While that is on, each inbound frame is painted onto
+the outbound video, so the picture on the call is the camera that
+reached the engine. Synth (or any
 other peer) uses the same `HermesEngine.WebRtcOffer`, sends the
 performance as that video track plus audio, and treats `text` as the
 cue. Commands to the instrument stay on Synth's own gRPC. This channel

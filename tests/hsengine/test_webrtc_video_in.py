@@ -2,6 +2,7 @@
 from __future__ import annotations
 
 import json
+import time
 
 from PIL import Image
 
@@ -71,6 +72,22 @@ def test_instruction_is_one_json_object_and_sends_when_open() -> None:
     parsed = json.loads(payload)
     assert parsed["text"] == "bring the hats down"
     assert isinstance(parsed["at"], float)
+
+
+def test_reflect_paints_the_latest_frame_onto_the_outbound_picture(monkeypatch) -> None:
+    shown: list[bytes] = []
+    monkeypatch.setattr(video, "_show_on_program", lambda blob: shown.append(blob))
+    monkeypatch.setattr(video, "_hide_if_camera", lambda: shown.append(b"hide"))
+    image = Image.new("RGB", (8, 8), (4, 5, 6))
+    now = time.monotonic()
+    video.record_frame("sess", _Frame(image), now=now)
+    assert video.apply_reflect_message("sess", b'{"on": true}') is True
+    assert shown and shown[0].startswith(b"\xff\xd8")
+    video.record_frame("sess", _Frame(image), now=now + 0.3)
+    assert len(shown) == 2
+    assert video.apply_reflect_message("sess", '{"on": false}') is False
+    assert shown[-1] == b"hide"
+    assert video.reflecting("sess") is False
 
 
 def test_closed_channel_still_returns_the_cue() -> None:

@@ -9,7 +9,7 @@
   const C = SDK.components;
   const API = "/api/plugins/signals-listen";
   const POSTER = "/dashboard-plugins/signals-listen/poster.jpg";
-  const JS_VERSION = "listen-js-20261214d";
+  const JS_VERSION = "listen-js-20261214e";
 
   function h(type, props) {
     const children = Array.prototype.slice.call(arguments, 2);
@@ -93,6 +93,9 @@
     const [sendMic, setSendMic] = useState(true);
     const [sendCamera, setSendCamera] = useState(false);
     const [cameraChoices, setCameraChoices] = useState(null);
+    const [reflectOn, setReflectOn] = useState(false);
+    const reflectRef = useRef(null);
+    const reflectWantedRef = useRef(false);
     const camRef = useRef(null);
     const videoTxRef = useRef(null);
     const [busy, setBusy] = useState(false);
@@ -164,6 +167,13 @@
           iceServers: [{ urls: "stun:stun.l.google.com:19302" }],
         });
         pcRef.current = pc;
+        var reflectCh = pc.createDataChannel("reflect");
+        reflectRef.current = reflectCh;
+        reflectCh.onopen = function () {
+          if (reflectWantedRef.current) {
+            try { reflectCh.send(JSON.stringify({ on: true })); } catch (_e) {}
+          }
+        };
         pc.ondatachannel = function (ev) {
           if (!ev.channel || ev.channel.label !== "instructions") return;
           ev.channel.onmessage = function (msg) {
@@ -295,6 +305,9 @@
       videoTxRef.current = null;
       setSendCamera(false);
       setCameraChoices(null);
+      setReflectOn(false);
+      reflectWantedRef.current = false;
+      reflectRef.current = null;
       if (pcRef.current) {
         try { pcRef.current.close(); } catch (_e) {}
         pcRef.current = null;
@@ -381,6 +394,17 @@
           ? " · room muted — the mic is not sent"
           : " · mute on — the mic will not be sent")
         : JS_VERSION + (sessionRef.current ? " · mic live" : " · mute off"));
+    }
+
+    function toggleReflect() {
+      var next = !reflectWantedRef.current;
+      reflectWantedRef.current = next;
+      setReflectOn(next);
+      var ch = reflectRef.current;
+      if (ch && ch.readyState === "open") {
+        try { ch.send(JSON.stringify({ on: next })); } catch (_e) {}
+      }
+      setDetail(JS_VERSION + (next ? " · reflect on" : " · reflect off"));
     }
 
     function stopCamera() {
@@ -540,6 +564,7 @@
             toggleControl("Mute", roomMuted, toggleRoomMute, true),
             toggleControl("Silence", textOnly, toggleTextOnly, true),
             toggleControl("Camera", sendCamera, toggleCamera, true),
+            toggleControl("Reflect", reflectOn, toggleReflect, true),
           ),
           cameraChoices ? h("div", { className: "signals-listen-row" },
             cameraChoices.map(function (cam) {
