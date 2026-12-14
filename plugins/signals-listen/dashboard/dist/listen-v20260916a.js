@@ -9,7 +9,7 @@
   const C = SDK.components;
   const API = "/api/plugins/signals-listen";
   const POSTER = "/dashboard-plugins/signals-listen/poster.jpg";
-  const JS_VERSION = "listen-js-20261214c";
+  const JS_VERSION = "listen-js-20261214d";
 
   function h(type, props) {
     const children = Array.prototype.slice.call(arguments, 2);
@@ -92,6 +92,7 @@
     const [source, setSource] = useState("");
     const [sendMic, setSendMic] = useState(true);
     const [sendCamera, setSendCamera] = useState(false);
+    const [cameraChoices, setCameraChoices] = useState(null);
     const camRef = useRef(null);
     const videoTxRef = useRef(null);
     const [busy, setBusy] = useState(false);
@@ -293,6 +294,7 @@
       }
       videoTxRef.current = null;
       setSendCamera(false);
+      setCameraChoices(null);
       if (pcRef.current) {
         try { pcRef.current.close(); } catch (_e) {}
         pcRef.current = null;
@@ -381,16 +383,54 @@
         : JS_VERSION + (sessionRef.current ? " · mic live" : " · mute off"));
     }
 
-    async function toggleCamera() {
+    function stopCamera() {
       if (camRef.current) {
         camRef.current.getTracks().forEach(function (t) { t.stop(); });
         camRef.current = null;
-        setSendCamera(false);
-        var off = videoTxRef.current;
-        if (off && off.sender && off.sender.replaceTrack) {
-          try { await off.sender.replaceTrack(null); } catch (_e) {}
-        }
+      }
+      setSendCamera(false);
+      setCameraChoices(null);
+      var off = videoTxRef.current;
+      if (off && off.sender && off.sender.replaceTrack) {
+        off.sender.replaceTrack(null).catch(function () {});
+      }
+    }
+
+    async function videoInputs() {
+      var devices = await navigator.mediaDevices.enumerateDevices();
+      return devices.filter(function (d) { return d.kind === "videoinput"; });
+    }
+
+    async function openCamera(deviceId, held) {
+      var cam = held;
+      if (!cam) {
+        var video = { width: { ideal: 640 }, height: { ideal: 360 } };
+        if (deviceId) video.deviceId = { exact: deviceId };
+        cam = await navigator.mediaDevices.getUserMedia({ audio: false, video: video });
+      }
+      var track = cam.getVideoTracks()[0];
+      if (!track) throw new Error("no camera track");
+      if (camRef.current && camRef.current !== cam) {
+        camRef.current.getTracks().forEach(function (t) { t.stop(); });
+      }
+      camRef.current = cam;
+      setSendCamera(true);
+      setCameraChoices(null);
+      var tx = videoTxRef.current;
+      if (tx && tx.sender && tx.sender.replaceTrack) {
+        await tx.sender.replaceTrack(track);
+      }
+      setDetail(JS_VERSION + " · camera " + (track.label || "default"));
+    }
+
+    async function toggleCamera() {
+      if (camRef.current) {
+        stopCamera();
         setDetail(JS_VERSION + " · camera off");
+        return;
+      }
+      if (cameraChoices) {
+        setCameraChoices(null);
         return;
       }
       if (!window.isSecureContext) {
@@ -398,19 +438,21 @@
         return;
       }
       try {
-        var cam = await navigator.mediaDevices.getUserMedia({
-          audio: false,
-          video: { width: { ideal: 640 }, height: { ideal: 360 } },
-        });
-        var track = cam.getVideoTracks()[0];
-        if (!track) throw new Error("no camera track");
-        camRef.current = cam;
-        setSendCamera(true);
-        var tx = videoTxRef.current;
-        if (tx && tx.sender && tx.sender.replaceTrack) {
-          await tx.sender.replaceTrack(track);
+        var devices = await videoInputs();
+        var held = null;
+        if (!devices.length || devices.some(function (d) { return !d.label; })) {
+          held = await navigator.mediaDevices.getUserMedia({ audio: false, video: true });
+          devices = await videoInputs();
         }
-        setDetail(JS_VERSION + " · camera " + (track.label || "default"));
+        if (devices.length > 1) {
+          if (held) held.getTracks().forEach(function (t) { t.stop(); });
+          setCameraChoices(devices.map(function (d, i) {
+            return { id: d.deviceId, label: d.label || ("Camera " + (i + 1)) };
+          }));
+          setDetail(JS_VERSION + " · choose a camera");
+          return;
+        }
+        await openCamera(devices[0] && devices[0].deviceId, held);
       } catch (err) {
         setDetail("camera " + ((err && err.name) || "Error") + ": " + ((err && err.message) || err));
       }
@@ -499,6 +541,20 @@
             toggleControl("Silence", textOnly, toggleTextOnly, true),
             toggleControl("Camera", sendCamera, toggleCamera, true),
           ),
+          cameraChoices ? h("div", { className: "signals-listen-row" },
+            cameraChoices.map(function (cam) {
+              return h("button", {
+                type: "button",
+                key: cam.id,
+                className: "signals-listen-toggle",
+                onClick: function () {
+                  openCamera(cam.id).catch(function (err) {
+                    setDetail("camera " + ((err && err.name) || "Error") + ": " + ((err && err.message) || err));
+                  });
+                },
+              }, cam.label);
+            })
+          ) : null,
           h("p", { className: "signals-listen-status" },
             "Mute keeps local talk off the mic. Silence cuts incoming audio; words stay on the picture. Either can be set before Connect."
           ),

@@ -8,7 +8,7 @@ import { useEffect, useRef, useState } from 'react'
 import { jsx, jsxs } from 'react/jsx-runtime'
 import { ROUTES_AREA, SIDEBAR_NAV_AREA } from '@hermes/plugin-sdk'
 
-const VERSION = 'listen-desktop-20261214b'
+const VERSION = 'listen-desktop-20261214c'
 // WebRtcOffer waits on moshi before it returns SDP. The Webapp REST client
 // times out at 30s unless this call raises the budget to the server's 300s.
 const OFFER_TIMEOUT_MS = 300000
@@ -73,6 +73,7 @@ function ListenPage({ ctx }) {
   const [source, setSource] = useState('')
   const [sendMic, setSendMic] = useState(true)
   const [sendCamera, setSendCamera] = useState(false)
+  const [cameraChoices, setCameraChoices] = useState(null)
   const camRef = useRef(null)
   const videoTxRef = useRef(null)
   const [busy, setBusy] = useState(false)
@@ -97,6 +98,7 @@ function ListenPage({ ctx }) {
     }
     videoTxRef.current = null
     setSendCamera(false)
+    setCameraChoices(null)
     if (audioSinkRef.current) {
       try { audioSinkRef.current.disconnect() } catch (_err) { /* already gone */ }
       audioSinkRef.current = null
@@ -306,16 +308,54 @@ function ListenPage({ ctx }) {
     }
   }
 
-  async function toggleCamera() {
+  function stopCamera() {
     if (camRef.current) {
       camRef.current.getTracks().forEach(track => track.stop())
       camRef.current = null
-      setSendCamera(false)
-      const off = videoTxRef.current
-      if (off && off.sender && off.sender.replaceTrack) {
-        try { await off.sender.replaceTrack(null) } catch (_err) { /* sender already gone */ }
-      }
+    }
+    setSendCamera(false)
+    setCameraChoices(null)
+    const off = videoTxRef.current
+    if (off && off.sender && off.sender.replaceTrack) {
+      off.sender.replaceTrack(null).catch(() => {})
+    }
+  }
+
+  async function videoInputs() {
+    const devices = await navigator.mediaDevices.enumerateDevices()
+    return devices.filter(device => device.kind === 'videoinput')
+  }
+
+  async function openCamera(deviceId, held) {
+    let cam = held
+    if (!cam) {
+      const video = { width: { ideal: 640 }, height: { ideal: 360 } }
+      if (deviceId) video.deviceId = { exact: deviceId }
+      cam = await navigator.mediaDevices.getUserMedia({ audio: false, video })
+    }
+    const track = cam.getVideoTracks()[0]
+    if (!track) throw new Error('no camera track')
+    if (camRef.current && camRef.current !== cam) {
+      camRef.current.getTracks().forEach(item => item.stop())
+    }
+    camRef.current = cam
+    setSendCamera(true)
+    setCameraChoices(null)
+    const tx = videoTxRef.current
+    if (tx && tx.sender && tx.sender.replaceTrack) {
+      await tx.sender.replaceTrack(track)
+    }
+    setDetail(`${VERSION} · camera ${track.label || 'default'}`)
+  }
+
+  async function toggleCamera() {
+    if (camRef.current) {
+      stopCamera()
       setDetail(`${VERSION} · camera off`)
+      return
+    }
+    if (cameraChoices) {
+      setCameraChoices(null)
       return
     }
     if (!window.isSecureContext) {
@@ -323,19 +363,22 @@ function ListenPage({ ctx }) {
       return
     }
     try {
-      const cam = await navigator.mediaDevices.getUserMedia({
-        audio: false,
-        video: { width: { ideal: 640 }, height: { ideal: 360 } }
-      })
-      const track = cam.getVideoTracks()[0]
-      if (!track) throw new Error('no camera track')
-      camRef.current = cam
-      setSendCamera(true)
-      const tx = videoTxRef.current
-      if (tx && tx.sender && tx.sender.replaceTrack) {
-        await tx.sender.replaceTrack(track)
+      let devices = await videoInputs()
+      let held = null
+      if (!devices.length || devices.some(device => !device.label)) {
+        held = await navigator.mediaDevices.getUserMedia({ audio: false, video: true })
+        devices = await videoInputs()
       }
-      setDetail(`${VERSION} · camera ${track.label || 'default'}`)
+      if (devices.length > 1) {
+        if (held) held.getTracks().forEach(track => track.stop())
+        setCameraChoices(devices.map((device, index) => ({
+          id: device.deviceId,
+          label: device.label || `Camera ${index + 1}`
+        })))
+        setDetail(`${VERSION} · choose a camera`)
+        return
+      }
+      await openCamera(devices[0] && devices[0].deviceId, held)
     } catch (err) {
       setDetail(`camera ${messageOf(err)}`)
     }
@@ -427,7 +470,15 @@ function ListenPage({ ctx }) {
             onClick: toggleCamera,
             'aria-pressed': sendCamera ? 'true' : 'false',
             children: 'Camera'
-          })
+          }),
+          ...(cameraChoices || []).map(cam => jsx('button', {
+            type: 'button',
+            className: button,
+            onClick: () => {
+              openCamera(cam.id).catch(err => setDetail(`camera ${messageOf(err)}`))
+            },
+            children: cam.label
+          }, cam.id))
         ]
       }),
       jsx('p', {
