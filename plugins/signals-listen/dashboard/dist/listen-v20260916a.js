@@ -9,7 +9,7 @@
   const C = SDK.components;
   const API = "/api/plugins/signals-listen";
   const POSTER = "/dashboard-plugins/signals-listen/poster.jpg";
-  const JS_VERSION = "listen-js-20261214b";
+  const JS_VERSION = "listen-js-20261214c";
 
   function h(type, props) {
     const children = Array.prototype.slice.call(arguments, 2);
@@ -93,6 +93,7 @@
     const [sendMic, setSendMic] = useState(true);
     const [sendCamera, setSendCamera] = useState(false);
     const camRef = useRef(null);
+    const videoTxRef = useRef(null);
     const [busy, setBusy] = useState(false);
     const [draft, setDraft] = useState("");
     const [sending, setSending] = useState(false);
@@ -158,17 +159,6 @@
           audioCtxRef.current = new AC();
           if (audioCtxRef.current.resume) audioCtxRef.current.resume();
         }
-        let cam = null;
-        if (sendCamera) {
-          if (!window.isSecureContext) {
-            throw new Error("page is not HTTPS — the camera stays closed");
-          }
-          cam = await navigator.mediaDevices.getUserMedia({
-            audio: false,
-            video: { width: { ideal: 640 }, height: { ideal: 360 } },
-          });
-          camRef.current = cam;
-        }
         const pc = new RTCPeerConnection({
           iceServers: [{ urls: "stun:stun.l.google.com:19302" }],
         });
@@ -182,12 +172,12 @@
             setLines(function (prev) { return prev.concat([{ role: "system", text: "to the performance: " + text }]); });
           };
         };
-        var camTrack = cam && cam.getVideoTracks()[0];
+        var camTrack = camRef.current && camRef.current.getVideoTracks()[0];
         if (camTrack) {
-          pc.addTrack(camTrack, cam);
-          setDetail(JS_VERSION + " · camera " + (camTrack.label || "default"));
+          var sender = pc.addTrack(camTrack, camRef.current);
+          videoTxRef.current = pc.getTransceivers().filter(function (t) { return t.sender === sender; })[0] || null;
         } else {
-          pc.addTransceiver("video", { direction: "recvonly" });
+          videoTxRef.current = pc.addTransceiver("video", { direction: "sendrecv" });
         }
         if (mic) {
           micRef.current = mic;
@@ -301,6 +291,8 @@
         camRef.current.getTracks().forEach(function (t) { t.stop(); });
         camRef.current = null;
       }
+      videoTxRef.current = null;
+      setSendCamera(false);
       if (pcRef.current) {
         try { pcRef.current.close(); } catch (_e) {}
         pcRef.current = null;
@@ -389,6 +381,41 @@
         : JS_VERSION + (sessionRef.current ? " · mic live" : " · mute off"));
     }
 
+    async function toggleCamera() {
+      if (camRef.current) {
+        camRef.current.getTracks().forEach(function (t) { t.stop(); });
+        camRef.current = null;
+        setSendCamera(false);
+        var off = videoTxRef.current;
+        if (off && off.sender && off.sender.replaceTrack) {
+          try { await off.sender.replaceTrack(null); } catch (_e) {}
+        }
+        setDetail(JS_VERSION + " · camera off");
+        return;
+      }
+      if (!window.isSecureContext) {
+        setDetail(JS_VERSION + " · camera needs HTTPS");
+        return;
+      }
+      try {
+        var cam = await navigator.mediaDevices.getUserMedia({
+          audio: false,
+          video: { width: { ideal: 640 }, height: { ideal: 360 } },
+        });
+        var track = cam.getVideoTracks()[0];
+        if (!track) throw new Error("no camera track");
+        camRef.current = cam;
+        setSendCamera(true);
+        var tx = videoTxRef.current;
+        if (tx && tx.sender && tx.sender.replaceTrack) {
+          await tx.sender.replaceTrack(track);
+        }
+        setDetail(JS_VERSION + " · camera " + (track.label || "default"));
+      } catch (err) {
+        setDetail("camera " + ((err && err.name) || "Error") + ": " + ((err && err.message) || err));
+      }
+    }
+
     function toggleTextOnly() {
       const next = !textOnly;
       setTextOnly(next);
@@ -461,14 +488,6 @@
               }),
               "send mic for captions (Kyutai STT)",
             ),
-            h("label", { className: "text-sm", style: { display: "flex", gap: "0.4rem", alignItems: "center" } },
-              h("input", {
-                type: "checkbox",
-                checked: sendCamera,
-                onChange: function (e) { setSendCamera(!!(e.target && e.target.checked)); },
-              }),
-              "send camera (Ripley sees it; directions go back on the wire)",
-            ),
           ),
           h("div", { className: "signals-listen-row" },
             h(Button, {
@@ -478,6 +497,7 @@
             h(Button, { onClick: disconnect, disabled: !live && conn === "idle" }, "Disconnect"),
             toggleControl("Mute", roomMuted, toggleRoomMute, true),
             toggleControl("Silence", textOnly, toggleTextOnly, true),
+            toggleControl("Camera", sendCamera, toggleCamera, true),
           ),
           h("p", { className: "signals-listen-status" },
             "Mute keeps local talk off the mic. Silence cuts incoming audio; words stay on the picture. Either can be set before Connect."

@@ -8,7 +8,7 @@ import { useEffect, useRef, useState } from 'react'
 import { jsx, jsxs } from 'react/jsx-runtime'
 import { ROUTES_AREA, SIDEBAR_NAV_AREA } from '@hermes/plugin-sdk'
 
-const VERSION = 'listen-desktop-20261214a'
+const VERSION = 'listen-desktop-20261214b'
 // WebRtcOffer waits on moshi before it returns SDP. The Webapp REST client
 // times out at 30s unless this call raises the budget to the server's 300s.
 const OFFER_TIMEOUT_MS = 300000
@@ -74,6 +74,7 @@ function ListenPage({ ctx }) {
   const [sendMic, setSendMic] = useState(true)
   const [sendCamera, setSendCamera] = useState(false)
   const camRef = useRef(null)
+  const videoTxRef = useRef(null)
   const [busy, setBusy] = useState(false)
   const [draft, setDraft] = useState('')
   const [sending, setSending] = useState(false)
@@ -94,6 +95,8 @@ function ListenPage({ ctx }) {
       camRef.current.getTracks().forEach(track => track.stop())
       camRef.current = null
     }
+    videoTxRef.current = null
+    setSendCamera(false)
     if (audioSinkRef.current) {
       try { audioSinkRef.current.disconnect() } catch (_err) { /* already gone */ }
       audioSinkRef.current = null
@@ -186,17 +189,6 @@ function ListenPage({ ctx }) {
         audioCtxRef.current = new AudioCtx()
         if (audioCtxRef.current.resume) audioCtxRef.current.resume()
       }
-      let cam = null
-      if (sendCamera) {
-        if (!window.isSecureContext) {
-          throw new Error(`page is not a secure context — the camera stays closed (${window.location.origin})`)
-        }
-        cam = await navigator.mediaDevices.getUserMedia({
-          audio: false,
-          video: { width: { ideal: 640 }, height: { ideal: 360 } }
-        })
-        camRef.current = cam
-      }
       const pc = new RTCPeerConnection({ iceServers: [{ urls: 'stun:stun.l.google.com:19302' }] })
       pcRef.current = pc
       pc.ondatachannel = event => {
@@ -208,12 +200,12 @@ function ListenPage({ ctx }) {
           if (text) setLines(prev => prev.concat([{ role: 'system', text: `to the performance: ${text}` }]))
         }
       }
-      const camTrack = cam && cam.getVideoTracks()[0]
+      const camTrack = camRef.current && camRef.current.getVideoTracks()[0]
       if (camTrack) {
-        pc.addTrack(camTrack, cam)
-        setDetail(`${VERSION} · camera ${camTrack.label || 'default'}`)
+        const sender = pc.addTrack(camTrack, camRef.current)
+        videoTxRef.current = pc.getTransceivers().find(item => item.sender === sender) || null
       } else {
-        pc.addTransceiver('video', { direction: 'recvonly' })
+        videoTxRef.current = pc.addTransceiver('video', { direction: 'sendrecv' })
       }
       if (mic) {
         micRef.current = mic
@@ -314,6 +306,41 @@ function ListenPage({ ctx }) {
     }
   }
 
+  async function toggleCamera() {
+    if (camRef.current) {
+      camRef.current.getTracks().forEach(track => track.stop())
+      camRef.current = null
+      setSendCamera(false)
+      const off = videoTxRef.current
+      if (off && off.sender && off.sender.replaceTrack) {
+        try { await off.sender.replaceTrack(null) } catch (_err) { /* sender already gone */ }
+      }
+      setDetail(`${VERSION} · camera off`)
+      return
+    }
+    if (!window.isSecureContext) {
+      setDetail(`${VERSION} · camera needs a secure context (${window.location.origin})`)
+      return
+    }
+    try {
+      const cam = await navigator.mediaDevices.getUserMedia({
+        audio: false,
+        video: { width: { ideal: 640 }, height: { ideal: 360 } }
+      })
+      const track = cam.getVideoTracks()[0]
+      if (!track) throw new Error('no camera track')
+      camRef.current = cam
+      setSendCamera(true)
+      const tx = videoTxRef.current
+      if (tx && tx.sender && tx.sender.replaceTrack) {
+        await tx.sender.replaceTrack(track)
+      }
+      setDetail(`${VERSION} · camera ${track.label || 'default'}`)
+    } catch (err) {
+      setDetail(`camera ${messageOf(err)}`)
+    }
+  }
+
   function toggleTextOnly() {
     const next = !textOnly
     setTextOnly(next)
@@ -363,17 +390,6 @@ function ListenPage({ ctx }) {
           'send mic for captions (Kyutai STT)'
         ]
       }),
-      jsxs('label', {
-        className: 'flex items-center gap-2',
-        children: [
-          jsx('input', {
-            type: 'checkbox',
-            checked: sendCamera,
-            onChange: event => setSendCamera(Boolean(event.target && event.target.checked))
-          }),
-          'send camera (Ripley sees it; directions go back on the wire)'
-        ]
-      }),
       jsxs('div', {
         className: 'flex flex-wrap gap-2',
         children: [
@@ -404,6 +420,13 @@ function ListenPage({ ctx }) {
             onClick: toggleTextOnly,
             'aria-pressed': textOnly ? 'true' : 'false',
             children: textOnly ? 'Silenced' : 'Silence'
+          }),
+          jsx('button', {
+            type: 'button',
+            className: button,
+            onClick: toggleCamera,
+            'aria-pressed': sendCamera ? 'true' : 'false',
+            children: 'Camera'
           })
         ]
       }),
