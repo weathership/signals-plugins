@@ -8,7 +8,8 @@ The posture is DECLARED to the federation as a coordination Activity
 Claims on that Activity ARE the YuniKorn configuration; Signals applies
 them. This process never talks to Kubernetes. Dialog is Cerebras
 (token-metered); moshi takes the agent-rtc GPU; CPU search sits on
-compute. Gaius thinking on heavy is not ceded. A session that cannot be
+compute. While the call runs, the heavy queue yields thinking and
+Gaius deploys Inkling there. A session that cannot be
 declared is denied. Leaving releases the activity.
 """
 from __future__ import annotations

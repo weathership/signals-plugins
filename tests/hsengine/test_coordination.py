@@ -153,7 +153,7 @@ def test_declare_interactive_request_shape(signals):
     assert req.owner == "webrtc:abc123"
     assert uuid.UUID(req.request_id).version == 7
     assert [(c.leaf, c.gpu) for c in req.claims] == list(interactive_yk_claims())
-    assert dict(req.postures) == {}
+    assert dict(req.postures) == coordination.interactive_postures()
     assert list(req.precludes) == []
     assert "interactive" in req.reason
     assert before + 1799 * 10**9 < req.horizon_ns <= time.time_ns() + 1800 * 10**9
@@ -233,7 +233,7 @@ def test_declare_publishes_activity_event_on_bus(signals):
     assert ev.kind == KIND_ACTIVITY
     assert ev.payload["transition"] == "declared"
     assert ev.payload["activity_kind"] == "interactive_session"
-    assert ev.payload["postures"] == {}
+    assert ev.payload["postures"] == coordination.interactive_postures()
     assert ev.payload["ceded"] == []
 
 
@@ -486,6 +486,7 @@ def test_disconnected_view_drops_in_force_entries_past_horizon():
 def test_config_defaults_for_the_activity():
     assert coordination.interactive_horizon_s() == 3600
     assert coordination.interactive_precludes() == []
-    assert coordination.interactive_postures() == {}
+    assert coordination.interactive_postures()["gaius.endpoint.vision"] == "deploy"
+    assert coordination.interactive_postures()["gaius.vision.tensor_parallel"] == "4"
     assert coordination.target().endswith(":50551")
     assert coordination.watch_enabled() is True

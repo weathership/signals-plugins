@@ -170,7 +170,12 @@ def interactive_precludes() -> list[str]:
 
 
 def interactive_postures() -> dict[str, str]:
-    # Empty: Gaius thinking (heavy TP=4) stays up while Cerebras does dialog.
+    """Config rows, then the vision deploy order when that swap is on.
+
+    ``gaius.endpoint.thinking=yield`` and ``gaius.endpoint.vision=deploy``
+    are the Signals-mediated swap. Gaius watches them and exchanges the
+    heavy server for the life of the activity.
+    """
     raw = _cfg(
         "hermes.engine.webrtc.interactive.activity_postures",
         [],
@@ -180,6 +185,10 @@ def interactive_postures() -> dict[str, str]:
         key, sep, val = str(item).partition("=")
         if sep and key.strip() and val.strip():
             out[key.strip()] = val.strip()
+    from hsengine.engine.vision_deploy import postures, vision_enabled
+
+    if vision_enabled():
+        out.update(postures())
     return out
 
 
@@ -486,7 +495,7 @@ def declare_interactive(
     postures: dict[str, str] | None = None,
     reason: str = (
         "agent-rtc interactive session (moshi 1 GPU; Cerebras dialog "
-        "token-metered; CPU search; Gaius thinking stays up)"
+        "token-metered; CPU search; heavy GPUs yield thinking for Inkling vision)"
     ),
     addr: str | None = None,
 ) -> ActivityLease:

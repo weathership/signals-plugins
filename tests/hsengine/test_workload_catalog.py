@@ -115,8 +115,9 @@ def test_catalogue_is_the_interactive_workflow_declared_by_the_engine():
     assert (AGENT_RTC_QUEUE, 1) in [(c.leaf, c.gpu) for c in e.claims]
     assert (CEREBRAS_QUEUE, 0) in [(c.leaf, c.gpu) for c in e.claims]
     assert (COMPUTE_QUEUE, 0) in [(c.leaf, c.gpu) for c in e.claims]
-    assert all(c.gpu == 0 for c in e.claims if c.leaf != AGENT_RTC_QUEUE)
-    assert dict(e.postures) == coordination.interactive_postures() == {}
+    assert ( "root.internal.inference.heavy", 4) in [(c.leaf, c.gpu) for c in e.claims]
+    assert dict(e.postures) == coordination.interactive_postures()
+    assert e.postures["gaius.endpoint.vision"] == "deploy"
     assert list(e.precludes) == coordination.interactive_precludes() == []
 
 
@@ -142,7 +143,7 @@ def test_catalogue_claims_match_what_declare_interactive_puts_on_the_activity(si
     declared = [(c.leaf, c.gpu) for c in signals.declares[0].claims]
     catalogued = [(c.leaf, c.gpu) for c in wc.interactive_entry().claims]
     assert declared == catalogued == list(interactive_yk_claims())
-    assert dict(signals.declares[0].postures) == dict(wc.interactive_entry().postures) == {}
+    assert dict(signals.declares[0].postures) == dict(wc.interactive_entry().postures)
 
 
 def test_server_query_schedules_serves_the_catalogue():

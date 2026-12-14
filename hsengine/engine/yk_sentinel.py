@@ -37,13 +37,20 @@ def interactive_yk_claims() -> list[tuple[str, int]]:
     agent-rtc GPU 1 — moshi STT/TTS on the high-end token.
     token-metered GPU 0 — Cerebras dialog (apps, no local GPU).
     compute GPU 0 — CPU search / Qdrant (no GPU at this scale).
-    Heavy thinking (GPUs 0–3) is Gaius's standing claim and is not ceded.
+    heavy GPU 2 or 4 — Inkling vision, non-FP4, for the life of the call.
+    Signals asserts the heavy floor while the activity runs and retracts it
+    when the call ends, which is when Gaius brings thinking back.
     """
-    return [
+    claims = [
         (QUEUE, GPU_TOKENS),
         (CEREBRAS_QUEUE, 0),
         (COMPUTE_QUEUE, 0),
     ]
+    from hsengine.engine.vision_deploy import heavy_claim, vision_enabled
+
+    if vision_enabled():
+        claims.append(heavy_claim())
+    return claims
 LEASE_DIR = Path(os.environ.get("ZNDX_GPU_LEASE_DIR", "/tmp/zndx-gpu-leases"))
 DEFAULT_TOTAL_GPUS = 6  # lab tinybox; same as advertise_federation_gpu.sh
 

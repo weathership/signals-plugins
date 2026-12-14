@@ -143,6 +143,10 @@ def local_chat_body(frames: list[bytes], *, model: str) -> dict:
 def local_caption(frames: list[bytes]) -> str:
     """One sentence from ``HERMES_VIDEO_LOCAL_URL``, or empty when unset."""
     url = (os.environ.get("HERMES_VIDEO_LOCAL_URL") or "").strip().rstrip("/")
+    if not url:
+        from hsengine.engine.vision_deploy import local_url
+
+        url = local_url().strip().rstrip("/")
     if not url or not frames:
         return ""
     if not url.endswith("/chat/completions"):
