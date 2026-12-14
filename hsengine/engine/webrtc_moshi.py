@@ -335,11 +335,25 @@ async def _run_user_utterance(
         aside = ""
     if aside:
         system_prompt = system_prompt.rstrip() + "\n\n" + aside
+    from hsengine.engine.webrtc_video_in import publish_instruction, turn_view
+
+    seen, images = turn_view(session_id)
+    prompt = text
+    if seen or images:
+        system_prompt = (
+            system_prompt.rstrip()
+            + "\n\nA live camera is attached, oldest frame first. It may be a "
+            "person or an instrument performing. Mention what you see only when "
+            "it changes the reply. Directions to that performance belong in the "
+            "words you speak; they are sent back on the wire."
+        )
+    if seen:
+        prompt = f"Camera: {seen}\n\nThey said: {text}"
     from hsengine.engine.ops import spoken_tool_defs
 
     result = await asyncio.to_thread(
         interactive.complete_cerebras,
-        prompt=text,
+        prompt=prompt,
         system_prompt=system_prompt,
         max_tokens=_ripley_spoken_max_tokens(),
         temperature=0.5,
@@ -347,7 +361,10 @@ async def _run_user_utterance(
         tools=True,
         tool_defs=spoken_tool_defs(),
         session_id=session_id,
+        images=images or None,
     )
+    if (seen or images) and (result.text or "").strip():
+        publish_instruction(session_id, result.text)
     try:
         from hsengine.engine.hicks import note_turn, tool_names_of
 

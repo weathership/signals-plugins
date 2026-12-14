@@ -72,6 +72,8 @@ function ListenPage({ ctx }) {
   const [detail, setDetail] = useState('')
   const [source, setSource] = useState('')
   const [sendMic, setSendMic] = useState(true)
+  const [sendCamera, setSendCamera] = useState(false)
+  const camRef = useRef(null)
   const [busy, setBusy] = useState(false)
   const [draft, setDraft] = useState('')
   const [sending, setSending] = useState(false)
@@ -87,6 +89,10 @@ function ListenPage({ ctx }) {
     if (micRef.current) {
       micRef.current.getTracks().forEach(track => track.stop())
       micRef.current = null
+    }
+    if (camRef.current) {
+      camRef.current.getTracks().forEach(track => track.stop())
+      camRef.current = null
     }
     if (audioSinkRef.current) {
       try { audioSinkRef.current.disconnect() } catch (_err) { /* already gone */ }
@@ -180,9 +186,35 @@ function ListenPage({ ctx }) {
         audioCtxRef.current = new AudioCtx()
         if (audioCtxRef.current.resume) audioCtxRef.current.resume()
       }
+      let cam = null
+      if (sendCamera) {
+        if (!window.isSecureContext) {
+          throw new Error(`page is not a secure context — the camera stays closed (${window.location.origin})`)
+        }
+        cam = await navigator.mediaDevices.getUserMedia({
+          audio: false,
+          video: { width: { ideal: 640 }, height: { ideal: 360 } }
+        })
+        camRef.current = cam
+      }
       const pc = new RTCPeerConnection({ iceServers: [{ urls: 'stun:stun.l.google.com:19302' }] })
       pcRef.current = pc
-      pc.addTransceiver('video', { direction: 'recvonly' })
+      pc.ondatachannel = event => {
+        const channel = event.channel
+        if (!channel || channel.label !== 'instructions') return
+        channel.onmessage = message => {
+          let text = ''
+          try { text = (JSON.parse(message.data) || {}).text || '' } catch (_err) { text = String(message.data || '') }
+          if (text) setLines(prev => prev.concat([{ role: 'system', text: `to the performance: ${text}` }]))
+        }
+      }
+      const camTrack = cam && cam.getVideoTracks()[0]
+      if (camTrack) {
+        pc.addTrack(camTrack, cam)
+        setDetail(`${VERSION} · camera ${camTrack.label || 'default'}`)
+      } else {
+        pc.addTransceiver('video', { direction: 'recvonly' })
+      }
       if (mic) {
         micRef.current = mic
         const tracks = mic.getAudioTracks()
@@ -329,6 +361,17 @@ function ListenPage({ ctx }) {
             onChange: event => setSendMic(Boolean(event.target && event.target.checked))
           }),
           'send mic for captions (Kyutai STT)'
+        ]
+      }),
+      jsxs('label', {
+        className: 'flex items-center gap-2',
+        children: [
+          jsx('input', {
+            type: 'checkbox',
+            checked: sendCamera,
+            onChange: event => setSendCamera(Boolean(event.target && event.target.checked))
+          }),
+          'send camera (Ripley sees it; directions go back on the wire)'
         ]
       }),
       jsxs('div', {

@@ -90,6 +90,23 @@ Gaius implements `Render`; other engines `UNIMPLEMENTED`. Product id
 `gaius.viz.keyframes`; `kappa_json` rides the response so Hermes does not
 recompute Ricci.
 
+## Video in
+
+The same peer can send a camera. Listen's "send camera" box adds one
+video track (`sendrecv` when the camera is on, `recvonly` otherwise).
+The engine samples about one JPEG a second, keeps the last three, and
+attaches them to Ripley's next spoken turn. A local vision model is
+optional: `HERMES_VIDEO_LOCAL_URL` (OpenAI-style
+`/chat/completions`) writes one sentence into the prompt.
+`HERMES_VIDEO_REMOTE=0` skips attaching the JPEGs to the spoken model.
+
+When a camera is live, Ripley's reply is also one JSON object on the
+`instructions` data channel: `{"text":"...","at":...}`. Synth (or any
+other peer) uses the same `HermesEngine.WebRtcOffer`, sends the
+performance as that video track plus audio, and treats `text` as the
+cue. Commands to the instrument stay on Synth's own gRPC. This channel
+is the sentence, not button bytes.
+
 ## WebRTC (this pass)
 
 Same plugin: `RTCPeerConnection` in the JS bundle, signaling JSON on

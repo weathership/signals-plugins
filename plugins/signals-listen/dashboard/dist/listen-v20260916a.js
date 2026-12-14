@@ -9,7 +9,7 @@
   const C = SDK.components;
   const API = "/api/plugins/signals-listen";
   const POSTER = "/dashboard-plugins/signals-listen/poster.jpg";
-  const JS_VERSION = "listen-js-20261019a";
+  const JS_VERSION = "listen-js-20261214b";
 
   function h(type, props) {
     const children = Array.prototype.slice.call(arguments, 2);
@@ -91,6 +91,8 @@
     const [detail, setDetail] = useState("");
     const [source, setSource] = useState("");
     const [sendMic, setSendMic] = useState(true);
+    const [sendCamera, setSendCamera] = useState(false);
+    const camRef = useRef(null);
     const [busy, setBusy] = useState(false);
     const [draft, setDraft] = useState("");
     const [sending, setSending] = useState(false);
@@ -156,11 +158,37 @@
           audioCtxRef.current = new AC();
           if (audioCtxRef.current.resume) audioCtxRef.current.resume();
         }
+        let cam = null;
+        if (sendCamera) {
+          if (!window.isSecureContext) {
+            throw new Error("page is not HTTPS — the camera stays closed");
+          }
+          cam = await navigator.mediaDevices.getUserMedia({
+            audio: false,
+            video: { width: { ideal: 640 }, height: { ideal: 360 } },
+          });
+          camRef.current = cam;
+        }
         const pc = new RTCPeerConnection({
           iceServers: [{ urls: "stun:stun.l.google.com:19302" }],
         });
         pcRef.current = pc;
-        pc.addTransceiver("video", { direction: "recvonly" });
+        pc.ondatachannel = function (ev) {
+          if (!ev.channel || ev.channel.label !== "instructions") return;
+          ev.channel.onmessage = function (msg) {
+            var text = "";
+            try { text = (JSON.parse(msg.data) || {}).text || ""; } catch (_e) { text = String(msg.data || ""); }
+            if (!text) return;
+            setLines(function (prev) { return prev.concat([{ role: "system", text: "to the performance: " + text }]); });
+          };
+        };
+        var camTrack = cam && cam.getVideoTracks()[0];
+        if (camTrack) {
+          pc.addTrack(camTrack, cam);
+          setDetail(JS_VERSION + " · camera " + (camTrack.label || "default"));
+        } else {
+          pc.addTransceiver("video", { direction: "recvonly" });
+        }
         if (mic) {
           micRef.current = mic;
           const tracks = mic.getAudioTracks();
@@ -268,6 +296,10 @@
       if (micRef.current) {
         micRef.current.getTracks().forEach(function (t) { t.stop(); });
         micRef.current = null;
+      }
+      if (camRef.current) {
+        camRef.current.getTracks().forEach(function (t) { t.stop(); });
+        camRef.current = null;
       }
       if (pcRef.current) {
         try { pcRef.current.close(); } catch (_e) {}
@@ -428,6 +460,14 @@
                 onChange: function (e) { setSendMic(!!(e.target && e.target.checked)); },
               }),
               "send mic for captions (Kyutai STT)",
+            ),
+            h("label", { className: "text-sm", style: { display: "flex", gap: "0.4rem", alignItems: "center" } },
+              h("input", {
+                type: "checkbox",
+                checked: sendCamera,
+                onChange: function (e) { setSendCamera(!!(e.target && e.target.checked)); },
+              }),
+              "send camera (Ripley sees it; directions go back on the wire)",
             ),
           ),
           h("div", { className: "signals-listen-row" },

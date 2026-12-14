@@ -237,6 +237,7 @@ class WebRtcHub:
             raise FileNotFoundError(f"no video track in {src}")
         self._tracks[session_id] = tracks
         stt_started: set[str] = set()
+        video_started: set[str] = set()
 
         def _start_stt(track) -> None:
             if track is None or getattr(track, "kind", "") != "audio" or not captions:
@@ -258,6 +259,19 @@ class WebRtcHub:
             )
             self._tasks.setdefault(session_id, []).append(task)
 
+        def _start_video(track) -> None:
+            if track is None or getattr(track, "kind", "") != "video":
+                return
+            tid = str(getattr(track, "id", "") or id(track))
+            if tid in video_started:
+                return
+            video_started.add(tid)
+            log.info("webrtc %s inbound video id=%s", session_id, tid)
+            from hsengine.engine.webrtc_video_in import follow_video
+
+            task = loop.create_task(follow_video(track, session_id))
+            self._tasks.setdefault(session_id, []).append(task)
+
         @pc.on("connectionstatechange")
         async def _on_state() -> None:
             log.info("webrtc %s state=%s", session_id, pc.connectionState)
@@ -268,6 +282,7 @@ class WebRtcHub:
         def _on_track(track) -> None:
             log.info("webrtc %s inbound %s", session_id, track.kind)
             _start_stt(track)
+            _start_video(track)
 
         audio_dir = [
             line
@@ -279,7 +294,15 @@ class WebRtcHub:
         await pc.setRemoteDescription(RTCSessionDescription(sdp=sdp, type=typ or "offer"))
         for tr in pc.getTransceivers():
             recv = getattr(tr, "receiver", None)
-            _start_stt(getattr(recv, "track", None) if recv is not None else None)
+            inbound = getattr(recv, "track", None) if recv is not None else None
+            _start_stt(inbound)
+            _start_video(inbound)
+        from hsengine.engine.webrtc_video_in import bind_instructions
+
+        try:
+            bind_instructions(session_id, pc.createDataChannel("instructions"))
+        except Exception:
+            log.debug("webrtc %s instructions channel skipped", session_id, exc_info=True)
         if captions and not stt_started:
             log.warning(
                 "webrtc %s no inbound mic — captions and replies will stay silent",
@@ -564,6 +587,9 @@ class WebRtcHub:
         self._tz.pop(session_id, None)
         self._started.pop(session_id, None)
         self._material.pop(session_id, None)
+        from hsengine.engine.webrtc_video_in import clear as clear_video
+
+        clear_video(session_id)
         for track in self._tracks.pop(session_id, []):
             try:
                 track.stop()  # type: ignore[union-attr]
